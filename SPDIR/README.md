@@ -1,1 +1,1 @@
-# VRS/SPDI and the SPDIv2 Specification
+# VRS/SPDI and the SPDIR Specification
