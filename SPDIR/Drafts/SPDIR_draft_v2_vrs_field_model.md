@@ -1,12 +1,30 @@
 # SPDIR Draft Specification v2: the VRS field model
 
 **Status:** working draft for discussion in [ncbi/dbvar#48](https://github.com/ncbi/dbvar/issues/48). Supersedes the field layout in *SPDIR DRAFT v1* (slides, 2026-11-20) and *SPDI-SV v0.4*.
-**Date:** 2026-12-04
+**Date:** 2026-12-04; updated 2026-12-10 with Alex Wagner's answers to the open questions (2026-12-05)
 **VRS reference:** GA4GH VRS 2.0 ([vrs.ga4gh.org/en/2.0](https://vrs.ga4gh.org/en/2.0/)). All JSON examples below come from that site unless they are marked *illustrative*.
 
-> **Prefer a visual walkthrough?** The slide deck [SPDIR v2: Worked Examples](https://claude.ai/artifact/U1sbqQSWwUZjFZEF8t7WZ5) covers the same material, with speaker notes on every slide. It walks through the field model one colour-coded field at a time, sets each example next to its SPDI v1 or earlier-draft form, and ends with the gap analysis and open questions.
+> **Prefer a visual walkthrough?** The slide deck [SPDIR v2: Worked Examples](https://claude.ai/artifact/U1sbqQSWwUZjFZEF8t7WZ5) covers the same material, with speaker notes on every slide. It walks through the field model one colour-coded field at a time, sets each example next to its SPDI v1 or earlier-draft form, and ends with the gap analysis, the answers to the open questions, and what is still open. This draft matches the deck as updated on 2026-12-06.
 
 ## What changed in this revision
+
+### Update 2026-12-10: answers to O-1 to O-9
+
+On 2026-12-05 Alex Wagner answered all nine open questions of the 2026-12-04 draft (section 8.1). This update applies them:
+
+- **Field count (O-8).** Each prefix uses the fields its type needs: five for `va.` and `aj.`, four for `cn.` and `cx.`. Copy-number strings no longer end in an empty fifth field (`cn.…:1`, not `cn.…:1:`).
+- **Empty state (O-3).** An empty `va.` state is no longer allowed. A deletion is an RLE of length 0, so an empty field means "absent" everywhere, with no exceptions.
+- **Adjacency direction symbols (O-9).** The symbol always comes first, then the coordinate or range: `>123456` (was `123456>`), `>43218500_` (was `43218500_>`).
+- **Homology (O-2).** Not inherent, so not part of SPDIR. This is settled, not open.
+- **Prefixes (O-4).** The VRS computed-identifier table is the full list, so `tm.` (Terminus), `dm.` (DerivativeMolecule) and `cpb.` (CisPhasedBlock, VRS's name for a haplotype) are defined there. Their SPDIR fields are not yet defined.
+- **Ranged `va.` endpoints (O-5).** Implementation guidance, not policy. Ranges in an Allele are sometimes appropriate, so the `va.` form is "also valid" rather than "discouraged".
+- **Sequence identifier (O-7).** Any sequence identifier, such as a RefSeq accession or a refget `SQ.` identifier. No preference is stated.
+- **Interbase (O-1).** Not marked in the notation, as in BED. A UI may show it.
+- **`copyChange` tokens (O-6).** Hyphenated labels, mirroring the VRS spec. Settled.
+
+Three questions follow from the answers and are still open (section 8.2).
+
+### Revision of 2026-12-04: the field model
 
 At the 2026-11-19 meeting the group provisionally agreed to reinterpret the five SPDIR fields so that each field maps to **one** VRS property:
 
@@ -22,30 +40,31 @@ This draft also:
 - drops the unit-count repeat notation (`ATAC~3`) in favour of VRS Reference Length Expression;
 - drops the underscore range pair in P, which changed P's meaning when a variant was imprecise;
 - drops the `?` deleted-content marker and the `evidence` flag in R;
-- replaces the adjacency dash markers (`123456-`, `-156777`) with direction symbols (`123456>`, `<156777`);
+- replaces the adjacency dash markers (`123456-`, `-156777`) with direction symbols written first (`>123456`, `<156777`);
 - adds the gap analysis against SPDI v1 that was requested at the meeting (section 7).
 
 ---
 
-## 1. Principles (provisionally agreed 2026-11-19)
+## 1. Principles (provisionally agreed 2026-11-19; updated per the 2026-12-05 answers)
 
-1. **Format.** Every SPDIR expression is `prefix.` followed by exactly five colon-delimited fields: `pre.f1:f2:f3:f4:f5`. An empty field is left empty, with no whitespace. *To be revisited.*
-2. **Prefix vocabulary.** The prefix is the lowercase VRS type prefix of the object being expressed: `va.`, `cn.`, `cx.`, `aj.` (section 3). Further prefixes, for example for haplotypes, may follow (section 8).
+1. **Format.** Every SPDIR expression is `prefix.` followed by a fixed number of colon-delimited fields for its prefix: five for `va.` and `aj.` (`pre.f1:f2:f3:f4:f5`), four for `cn.` and `cx.` (`pre.f1:f2:f3:f4`). An empty field is left empty, with no whitespace (O-8). Whether trailing empty fields may be dropped on each expression is still open (section 8.2).
+2. **Prefix vocabulary.** The prefix is the lowercase VRS type prefix of the object being expressed: `va.`, `cn.`, `cx.`, `aj.` (section 3). The VRS computed-identifier table also defines `tm.` (Terminus), `dm.` (DerivativeMolecule) and `cpb.` (CisPhasedBlock, a haplotype). Their SPDIR fields are not yet defined (O-4; section 8.2).
 3. **Losslessness.** SPDIR → VRS → SPDIR must round-trip without loss of any **VRS inherent property**, which is any property that feeds the `ga4gh` digest. Optional, non-inherent properties (`id`, `name`, `aliases`, `extensions`, `expressions`, `digest`, etc.) are out of scope.
 4. **One field, one property.** A field always carries the same VRS property for a given prefix. Its meaning never changes with precision, variant size, or variant type.
-5. **Interbase.** All coordinates are 0-based interbase, as in SPDI and VRS. That includes both bounds of a range. Whether to mark this in the notation is still open (section 8, O-1).
+5. **Interbase.** All coordinates are 0-based interbase, as in SPDI and VRS. That includes both bounds of a range. This is not marked in the notation, as in BED; a user interface may show it (O-1).
+6. **Empty means absent.** An empty field means the VRS property is absent, with no exceptions. The `va.` state field is never empty: a deletion is an RLE of length 0 (O-3; section 3.1).
 
 ## 2. Common lexical rules
 
 | Element | Syntax | VRS equivalent |
 |---|---|---|
-| Sequence (S) | A versioned accession (`NC_000007.14`, `NM_…`, `NP_…`) **or** a refget accession (`SQ.…`) | `SequenceReference` (`refgetAccession`; the RefSeq accession is resolved through SeqRepo or refget) |
+| Sequence (S) | Any sequence identifier, such as a versioned accession (`NC_000007.14`, `NM_…`, `NP_…`) or a refget accession (`SQ.…`) | `SequenceReference` (`refgetAccession`; a RefSeq accession is resolved through SeqRepo or refget) |
 | Exact coordinate | `n` (a non-negative integer, without thousands separators) | integer |
 | Ranged coordinate | `a_b` | `Range` `[a, b]` |
 | Range with one open side | `a_` or `_b` (the open side is left empty) | `Range` `[a, null]` / `[null, b]` |
 | Literal sequence | uppercase IUPAC residues (`ACGT…`, amino acids, `*`) | `LiteralSequenceExpression.sequence` |
 | Length | integer or ranged integer | `…Expression.length` |
-| Empty field | nothing between the colons | property absent (`null`), except in the va. state field (section 3.1) |
+| Empty field | nothing between the colons | property absent (`null`), with no exceptions (O-3) |
 
 Ranges use an underscore, which has no other meaning in SPDIR. A hyphen would read like a minus sign. An open side is simply left out: `3_` means three or more, and `_10000250` means at most 10000250. Because each range now sits in its own field, the underscore no longer separates a start range from an end range as it did in the Nov 20 draft.
 
@@ -61,10 +80,10 @@ va.S:PS:PE:St:R
 
 | Field | VRS property | Allowed values |
 |---|---|---|
-| S | `location.sequenceReference` | accession |
+| S | `location.sequenceReference` | sequence identifier |
 | PS | `location.start` | coordinate or range |
 | PE | `location.end` | coordinate or range |
-| St | `state` | sequence expression (see below) |
+| St | `state` | sequence expression (see below); never empty |
 | R | `state.repeatSubunitLength` | integer when St is a Reference Length Expression, otherwise empty |
 
 **Decoding the state field.** The VRS expression type follows from the syntax of St together with whether R is present. No type tag is needed.
@@ -75,13 +94,15 @@ va.S:PS:PE:St:R
 | letters | integer | `ReferenceLengthExpression {length: len(St), sequence: St, repeatSubunitLength: R}` | `…:CTCCTCCTCCT:3` |
 | integer or range | integer | `ReferenceLengthExpression {length: St, repeatSubunitLength: R}` | `…:11:3` |
 | integer or range | empty | `LengthExpression {length: St}` | `…:2167:` |
-| *(empty)* | empty | `LiteralSequenceExpression {sequence: ""}` | `…::` |
+| `0` | integer | `ReferenceLengthExpression {length: 0, repeatSubunitLength: R}`: a deletion | `…:0:5000` |
 
-The last row is the one exception to "empty means null". `Allele.state` is required, so an empty St can only mean the empty literal sequence. See O-3.
+**St is never empty** (O-3). The 2026-12-04 draft let an empty St stand for the empty literal sequence `""`, the one exception to "empty means absent". Per Alex's answer, a deletion that would leave an empty state is instead an RLE of length 0, with a subunit equal to the deleted length. So an empty field means "absent" everywhere.
+
+A deletion with ranged start and end cannot be an RLE, because its deleted length is itself a range and `repeatSubunitLength` must be one integer. This draft writes it as `0` with R empty, which reads as `LengthExpression {length: 0}` (section 4.6). Whether that is right is still open (section 8.2).
 
 RLE `sequence` is **not** an inherent VRS property, so writing a repeat with or without its literal sequence gives the same VRS digest. Both forms round-trip. This covers Lon's request to show examples with and without the literal (section 4.4).
 
-> **Guidance (provisional): avoid ranged start and end on `va.`**
+> **Implementation guidance: ranged start and end usually belong on `cn.` or `cx.`**
 >
 > SPDIR can write a `va.` allele with a ranged PS or PE, and VRS allows it. But the assays that produce ranged endpoints, such as arrays and read depth, are usually too imprecise for an allele to be useful. Express these variants as copy number instead, choosing by what is known:
 >
@@ -91,27 +112,28 @@ RLE `sequence` is **not** an inherent VRS property, so writing a repeat with or 
 > | a minimum or maximum copy count | `cn.` | an open range, e.g. `3_` (at least 3) or `_1` (at most 1) |
 > | only that it is a loss or a gain | `cx.` | `loss`, `gain`, or a finer token (section 3.3) |
 >
-> This concerns ranged **coordinates** only. A precise location with a ranged **length** in the state, such as a gel-sized repeat (section 4.8), is unaffected. The guidance may become a firm policy, but it is too soon to say (O-5).
+> `va.` with ranged start and end is still valid, and sometimes the right choice. This is guidance on common, useful forms, not a policy (O-5). It concerns ranged **coordinates** only. A precise location with a ranged **length** in the state, such as a gel-sized repeat (section 4.8), is unaffected.
 
 ### 3.2 `cn.` — CopyNumberCount
 
 ```
-cn.S:PS:PE:copies:
+cn.S:PS:PE:copies
 ```
 
 | Field | VRS property | Allowed values |
 |---|---|---|
 | S, PS, PE | `location` | as for va. |
 | field 4 | `copies` | integer or range (`3_` = three or more) |
-| field 5 | — | empty |
+
+`cn.` has four fields; there is no fifth field (O-8).
 
 ### 3.3 `cx.` — CopyNumberChange
 
 ```
-cx.S:PS:PE:copyChange:
+cx.S:PS:PE:copyChange
 ```
 
-Field 4 holds one of the eight VRS `copyChange` values. VRS writes these as labels containing spaces, so SPDIR uses a hyphenated, whitespace-free token. The mapping is a fixed, reversible table:
+Field 4 holds one of the eight VRS `copyChange` values. VRS writes these as labels containing spaces, so SPDIR uses a hyphenated, whitespace-free token that mirrors the VRS label (O-6). The mapping is a fixed, reversible table:
 
 | SPDIR token | VRS `copyChange` | EFO |
 |---|---|---|
@@ -124,7 +146,7 @@ Field 4 holds one of the eight VRS `copyChange` values. VRS writes these as labe
 | `low-level-gain` | low-level gain | EFO:0030071 |
 | `high-level-gain` | high-level gain | EFO:0030072 |
 
-The EFO CURIE cannot be used directly because it contains a colon.
+The EFO CURIE cannot be used directly because it contains a colon. Like `cn.`, `cx.` has four fields (O-8).
 
 ### 3.4 `aj.` — Adjacency
 
@@ -134,22 +156,22 @@ aj.S1:C1:S2:C2:linker
 
 | Field | VRS property | Allowed values |
 |---|---|---|
-| S1 | `adjoinedSequences[0].sequenceReference` | accession |
-| C1 | `adjoinedSequences[0].start` **or** `.end` | `n>` = `end: n` (leads into the junction); `<n` = `start: n` (leads away from it). n may be a range: `a_b>`, `<a_b`; an open side is left empty: `a_>`, `<_b` (section 4.17) |
-| S2 | `adjoinedSequences[1].sequenceReference` | accession; **always written**, even when it equals S1 |
+| S1 | `adjoinedSequences[0].sequenceReference` | sequence identifier |
+| C1 | `adjoinedSequences[0].start` **or** `.end` | `>n` = `end: n` (leads into the junction); `<n` = `start: n` (leads away from it). n may be a range: `>a_b`, `<a_b`; an open side is left empty: `>a_`, `>_b`, `<a_`, `<_b` (section 4.17) |
+| S2 | `adjoinedSequences[1].sequenceReference` | sequence identifier; **always written**, even when it equals S1 |
 | C2 | `adjoinedSequences[1].start` **or** `.end` | as C1 |
 | linker | `linker` | literal sequence, or a length for an unknown linker (LengthExpression); empty = no linker |
 
-**Junction direction.** A `>` or `<` on each coordinate says whether that partner leads into the junction or away from it. The symbol sits on the junction side of the number.
+**Junction direction.** A `>` or `<` on each coordinate says whether that partner leads into the junction or away from it. The symbol always comes **first**, followed by the exact coordinate or range (O-9).
 
-- `123456>` is defined by `end`. Reading along the reference, the sequence runs up to 123456 and leads **into** the junction, and on into the other sequence. In VRS terms, an end-defined location extends left.
+- `>123456` is defined by `end`. Reading along the reference, the sequence runs up to 123456 and leads **into** the junction, and on into the other sequence. In VRS terms, an end-defined location extends left.
 - `<156777` is defined by `start`. The sequence begins at 156777 and leads **away** from the junction. In VRS terms, a start-defined location extends right.
 
-The symbols mark direction only; they are not comparisons. `<156777` does not mean "less than 156777". A bound of "at most 156777" is the range `_156777`.
+The symbols mark direction only; they are not comparisons. `<156777` does not mean "less than 156777". A bound of "at most 156777" is the range `_156777`, so a start-defined partner with that bound is `<_156777`.
 
 **Order.** SPDIR writes adjacencies in VRS normalized order:
 
-1. the first adjoined sequence is end-defined (`n>`);
+1. the first adjoined sequence is end-defined (`>n`);
 2. the accessions are equal or in ascending lexicographic order;
 3. the coordinates are in ascending order.
 
@@ -158,10 +180,10 @@ This choice between the two candidate notations on the 2026-11-20 slide (shown a
 ```
 aj.NC_000015.10:123456-:NC_000009.12/-156777::    ← two properties packed in one field; rejected
 aj.NC_000015.10:123456-:NC_000009.12:-156777:     ← one property per field; adopted
-aj.NC_000015.10:123456>:NC_000009.12:<156777:     ← the adopted form, with v2 direction symbols
+aj.NC_000015.10:>123456:NC_000009.12:<156777:     ← the adopted form, with v2 direction symbols
 ```
 
-**Homology.** `Adjacency.homology` is not an inherent property, so the core format does not have to carry it. Tim's evidence-versus-homology flag maps directly onto it. Where to put it is open (O-2).
+**Homology.** `Adjacency.homology` exists in VRS but is not an inherent property, so it is not part of SPDIR (O-2). Tim's evidence-versus-homology flag maps onto it and stays outside the expression.
 
 ---
 
@@ -236,22 +258,24 @@ SPDIR v2        va.NC_000007.14:10000000:10005000:0:5000
 {"type": "Allele",
  "location": {"type": "SequenceLocation", "sequenceReference": "<chr1-ref>",
               "start": [100000, 105000], "end": [200000, 205000]},
- "state": {"type": "LiteralSequenceExpression", "sequence": ""}}
+ "state": {"type": "LengthExpression", "length": 0}}
 ```
 
 ```
 Nov 20                 va.NC_000001.11:100000-105000_200000-205000:?::evidence
-SPDIR v2, as va.       va.NC_000001.11:100000_105000:200000_205000::          (valid, but discouraged)
+SPDIR v2, as va.       va.NC_000001.11:100000_105000:200000_205000:0:         (also valid)
 ```
 
 Each bound is its own field, so P no longer changes meaning (Alex's concern). The `?` and `evidence` markers have no VRS property behind them, so they are dropped (section 7.2).
 
-Following the provisional guidance in section 3.1, this array result is better written as copy number:
+The state is `0` rather than empty, because an empty state is no longer allowed (O-3). R is left empty because the deleted length is itself a range and `repeatSubunitLength` must be one integer, so the state reads as a LengthExpression of length 0. This is a judgement call and is listed as open (section 8.2). Ranges on an Allele are sometimes appropriate, so the `va.` form is "also valid" rather than "discouraged" (O-5).
+
+Following the implementation guidance in section 3.1, this array result is usually more useful as copy number:
 
 ```
-cn.NC_000001.11:100000_105000:200000_205000:1:        exact count known (one copy remains)
-cn.NC_000001.11:100000_105000:200000_205000:_1:       at most one copy
-cx.NC_000001.11:100000_105000:200000_205000:loss:     only a loss is known
+cn.NC_000001.11:100000_105000:200000_205000:1         exact count known (one copy remains)
+cn.NC_000001.11:100000_105000:200000_205000:_1        at most one copy
+cx.NC_000001.11:100000_105000:200000_205000:loss      only a loss is known
 ```
 
 ### 4.7 Allele, insertion of unknown sequence with known length (SPDI-SV v0.4 §8.2)
@@ -271,7 +295,7 @@ This is a repeat allele sized by gel, as in Huntington's-type diagnostics. The l
 va.NC_000004.12:<PS>:<PE>:120_130:
 ```
 
-VRS allows this. The location is precise and only the length is ranged, so the guidance in section 3.1 on ranged coordinates does not apply.
+VRS allows this. The location is precise and only the length is ranged, so the guidance in section 3.1 on ranged coordinates does not apply. Ranged start and end on `va.` are allowed too, though `cn.` or `cx.` is often more useful (O-5).
 
 ### 4.9 Allele, tandem duplication (SPDI-SV v0.4 §8.7, *illustrative*)
 
@@ -282,7 +306,7 @@ SPDI-SV v0.4  NC_00008.12:25398284:0:<DUP:TANDEM>|SVLEN=40000
 SPDIR v2    va.NC_000008.12:25398284:25438284:80000:40000
 ```
 
-The same event can instead be asserted as `cn.NC_000008.12:25398284:25438284:3:` (diploid baseline) or `cx.…:gain:`. These are different VRS objects that make different claims.
+The same event can instead be asserted as `cn.NC_000008.12:25398284:25438284:3` (diploid baseline) or `cx.NC_000008.12:25398284:25438284:gain`. These are different VRS objects that make different claims.
 
 ### 4.10 CopyNumberCount (VRS CopyNumberCount page)
 
@@ -293,8 +317,10 @@ The same event can instead be asserted as `cn.NC_000008.12:25398284:25438284:3:`
 ```
 
 ```
-cn.SQ.jdEWLvLvT8827O59m1Agh5H3n6kTzBsJ:44905795:44909393:3_:
+cn.SQ.jdEWLvLvT8827O59m1Agh5H3n6kTzBsJ:44905795:44909393:3_
 ```
+
+The VRS page gives only a refget accession, so S holds the `SQ.` identifier. S takes any sequence identifier (O-7).
 
 **With imprecise bounds** (*illustrative*; the bounds come from the inner/outer-bounds slide in the "VRS-and-SPDIR" deck). Outer bounds 9,999,750 and 10,005,250; inner bounds 10,000,250 and 10,004,750. A ranged start is `[outer, inner]` and a ranged end is `[inner, outer]`.
 
@@ -305,13 +331,13 @@ cn.SQ.jdEWLvLvT8827O59m1Agh5H3n6kTzBsJ:44905795:44909393:3_:
 ```
 
 ```
-cn.NC_000007.14:9999750_10000250:10004750_10005250:1:        one copy
-cn.NC_000007.14:9999750_10000250:10004750_10005250:3_:    three or more copies
-cn.NC_000007.14:_10000250:10004750_:1:                      inner bounds only; outer side open
-cx.NC_000007.14:9999750_10000250:10004750_10005250:loss:     the same segment as a change
+cn.NC_000007.14:9999750_10000250:10004750_10005250:1        one copy
+cn.NC_000007.14:9999750_10000250:10004750_10005250:3_       three or more copies
+cn.NC_000007.14:_10000250:10004750_:1                       inner bounds only; outer side open
+cx.NC_000007.14:9999750_10000250:10004750_10005250:loss     the same segment as a change
 ```
 
-The inner-bounds-only form satisfies the bound rule (section 2), because each range keeps one defined coordinate.
+The inner-bounds-only form satisfies the bound rule (section 2), because each range keeps one defined coordinate. This is where ranged endpoints usually belong (O-5).
 
 ### 4.11 CopyNumberChange (VRS CopyNumberChange page)
 
@@ -322,7 +348,7 @@ The inner-bounds-only form satisfies the bound rule (section 2), because each ra
 ```
 
 ```
-cx.SQ.jdEWLvLvT8827O59m1Agh5H3n6kTzBsJ:44905795:44909393:low-level-gain:
+cx.SQ.jdEWLvLvT8827O59m1Agh5H3n6kTzBsJ:44905795:44909393:low-level-gain
 ```
 
 ### 4.12 Adjacency, inter-chromosomal (VRS Adjacency page)
@@ -336,13 +362,13 @@ The page lists the `start: 456` partner first. SPDIR writes the normalized order
 ```
 
 ```
-aj.NC_000001.10:123>:NC_000002.11:<456:
+aj.NC_000001.10:>123:NC_000002.11:<456:
 ```
 
 ### 4.13 Adjacency with linker (first component of the VRS DerivativeMolecule page)
 
 ```
-aj.NC_000001.10:123>:NC_000002.11:<500:GTC
+aj.NC_000001.10:>123:NC_000002.11:<500:GTC
 ```
 
 ### 4.14 Adjacency, reverse-complement join (VRS Adjacency page figure)
@@ -359,7 +385,7 @@ VRS has no Inversion class. An inversion of `[30000000, 30120000)` consists of t
 
 ```
 SPDI-SV v0.4  NC_000002.12:30000000:120000:<INV>|SVLEN=120000
-SPDIR v2    aj.NC_000002.12:30000000>:NC_000002.12:30120000>:
+SPDIR v2    aj.NC_000002.12:>30000000:NC_000002.12:>30120000:
               aj.NC_000002.12:<30000000:NC_000002.12:<30120000:
 ```
 
@@ -368,17 +394,19 @@ SPDIR v2    aj.NC_000002.12:30000000>:NC_000002.12:30120000>:
 v0.4 needed two VCF-style breakend records linked by `MATEID`. In VRS and SPDIR a single junction is a single `aj.`:
 
 ```
-aj.NC_000002.11:43218866>:NC_000008.10:119833868>:
+aj.NC_000002.11:>43218866:NC_000008.10:>119833868:
 ```
+
+Grouping several junctions into a derivative molecule would use the VRS `dm.` prefix (O-4); its SPDIR syntax is still open (section 8.2).
 
 ### 4.17 Adjacency with imprecise breakpoints (*illustrative*, built on 4.16)
 
-A ranged coordinate keeps its direction symbol. The symbol still says whether the partner leads into or away from the junction, and the range says where along the sequence the junction may fall.
+A ranged coordinate keeps its direction symbol, which comes first. The symbol still says whether the partner leads into or away from the junction, and the range says where along the sequence the junction may fall.
 
 ```
-aj.NC_000002.11:43218860_43218866>:NC_000008.10:119833868_119833874>:    microhomology: 6 shared bases (VRS homology: true)
-aj.NC_000002.11:43218500_43219000>:NC_000008.10:119833500_119834000>:    read-pair evidence, ~500 bp windows (VRS homology: false)
-aj.NC_000002.11:43218500_>:NC_000008.10:119833868>:                      chr2 end at or after 43218500; outer side open
+aj.NC_000002.11:>43218860_43218866:NC_000008.10:>119833868_119833874:    microhomology: 6 shared bases (VRS homology: true)
+aj.NC_000002.11:>43218500_43219000:NC_000008.10:>119833500_119834000:    read-pair evidence, ~500 bp windows (VRS homology: false)
+aj.NC_000002.11:>43218500_:NC_000008.10:>119833868:                      chr2 end at or after 43218500; outer side open
 ```
 
 ```json
@@ -389,8 +417,8 @@ aj.NC_000002.11:43218500_>:NC_000008.10:119833868>:                      chr2 en
 
 Two things to notice:
 
-- **Homology is not carried.** The microhomology and read-pair cases are written the same way, because `homology` is not inherent. This is the concrete case behind O-2.
-- **Open sides beside a direction symbol.** `43218500_>` (leads into the junction) and `<_156777` (leads away from it) parse unambiguously. Whether they read clearly enough is O-9.
+- **Homology is not carried.** The microhomology and read-pair cases are written the same way, because `homology` is not inherent. Per O-2 this is intended: homology is not part of SPDIR.
+- **Symbol first, always.** `>43218500` exact, `>_43218500` open below, `>43218500_` open above (O-9). This replaces the earlier `43218500_>` form, where the underscore sat next to the symbol.
 
 ---
 
@@ -421,7 +449,7 @@ Tim proposed a unit count (`ATAC×3 → ×5`). VRS rejected that approach, and S
 | CopyNumberChange | `location`, `copyChange` | S, PS, PE, field 4 (token) |
 | Adjacency | `adjoinedSequences`, `linker` (`homology` not inherent) | S1, C1, S2, C2, linker |
 
-**What a conformant SPDIR expression guarantees:** five fields, a known prefix, PS and PE present for location-based prefixes, start ≤ end, and R present exactly when the state is an RLE.
+**What a conformant SPDIR expression guarantees:** a known prefix, the field count for that prefix (five for `va.` and `aj.`, four for `cn.` and `cx.`), PS and PE present for location-based prefixes, start ≤ end, a non-empty state for `va.`, and R present exactly when the state is an RLE.
 
 ---
 
@@ -438,7 +466,7 @@ SPDI v1 (Holmes et al., *Bioinformatics* 36(6):1902, 2020) is `S:P:D:I`. S is an
 | Large deletion without the literal | ⚠️ D may be a count, but canonical SPDI spells it out | ✅ RLE `0:len` (4.5) |
 | Insertion of unknown sequence, known length | ❌ | ✅ LengthExpression (4.7) |
 | Ambiguous allele length (fragment sizing) | ❌ | ✅ ranged LengthExpression (4.8) |
-| Imprecise breakpoints (inner/outer bounds) | ❌ | ✅ ranges in PS/PE, preferably on `cn.`/`cx.` (3.1 guidance; 4.6, 4.10) |
+| Imprecise breakpoints (inner/outer bounds) | ❌ | ✅ ranges in PS/PE, usually on `cn.`/`cx.` (3.1 guidance; 4.6, 4.10) |
 | Copy-number count | ❌ | ✅ `cn.` (4.10) |
 | Copy-number change relative to ploidy | ❌ | ✅ `cx.` (4.11) |
 | Novel junctions: translocations, inversion breakpoints, fusions | ❌ | ✅ `aj.`, including a linker (4.12–4.16) |
@@ -473,32 +501,47 @@ A bare `S:P:D:I` expression without a prefix remains SPDI v1. The prefix is what
 | Gap | Source | Disposition |
 |---|---|---|
 | Open-ended VRS `SequenceLocation` (only start or only end) | VRS allows it | Excluded by the bound rule (section 2). VRS → SPDIR is not total for these. |
-| `Adjacency.homology` / evidence flag | Tim's proposal | Not inherent; open (O-2) |
-| Terminus, DerivativeMolecule, CisPhasedBlock (haplotype) | VRS 2.0 (draft / trial use) | Future prefixes (O-4) |
-| Literal repeat unit (e.g. `CAG`) | #48 discussion | Not a VRS property; derivable from the reference (section 5) |
-| SV type labels (`<DUP:TANDEM>`, `<INV>`), MEI family, `EVENT`/`MATEID` | SPDI-SV v0.4 | Not inherent. Event grouping belongs in the containing record, or in a future composite prefix. |
-| Empty-literal linker vs no linker | VRS `linker` | Both write as an empty field (O-3) |
+| `Adjacency.homology` / evidence flag | Tim's proposal | Out by design: not inherent, so not part of SPDIR (O-2) |
+| Terminus, DerivativeMolecule, CisPhasedBlock (haplotype) | VRS 2.0 (draft / trial use) | Prefixes `tm.`, `dm.`, `cpb.` come from the VRS identifier table (O-4); their SPDIR fields and list syntax are open (section 8.2) |
+| Literal repeat unit (e.g. `CAG`) | #48 discussion | Out by design: not a VRS property; derivable from the reference (section 5) |
+| SV type labels (`<DUP:TANDEM>`, `<INV>`), MEI family, `EVENT`/`MATEID` | SPDI-SV v0.4 | Not inherent. Event grouping belongs in the containing record, or in a future `dm.` expression. |
+| Empty-literal linker vs no linker | VRS `linker` | Both would write as an empty field, and an empty field means absent (O-3), so an empty-literal linker cannot be written. The O-3 answer addressed the `va.` state only. |
 
 ---
 
 ## 8. Open questions
 
-| ID | Question | Recommendation in this draft |
-|---|---|---|
-| O-1 | Mark interbase explicitly, so that values are not pasted into 1-based tools? | Rely on the prefix. A `va.`/`cn.`/`cx.`/`aj.` expression is interbase by definition. |
-| O-2 | Where does the homology/evidence flag go for `aj.`? | Keep it out of the core five fields, because it is not inherent. Revisit after reviewing dbVar adjacency use cases (Tim). |
-| O-3 | Empty literal: empty St means `""` for `va.`, while an empty linker means "absent" for `aj.` | Accept for `va.`, since state is required. For `aj.`, treat a `""` linker as no linker and ask VRS whether these should normalize together. |
-| O-4 | Prefixes for `tm.`, `dm.`, `cpb.` and list syntax (Nov 20 draft, slide 13: `aj.…; aj.…`) | Defer until Alex shares the maintained prefix list. |
-| O-5 | Ranged start and end on `va.`: guidance or policy? | Allowed by VRS and by this draft, but discouraged: section 3.1 gives provisional guidance to use `cn.` or `cx.` instead. Whether it becomes a firm policy, for SPDIR or as a dbVar profile (Larry's rule), is too soon to say. Tim estimates more than half of dbVar variants have uncertain boundaries, so this needs deciding before submission rules are written. |
-| O-6 | `copyChange` token form | Hyphenated labels (section 3.3), unless VRS settles on EFO codes, in which case use `EFO_0030070`. |
-| O-7 | S: RefSeq accession, refget `SQ.`, or both | Both are allowed. The RefSeq accession is preferred for human readability. |
-| O-8 | Revisit "always five fields" | Every prefix in this draft fills five slots without overloading any of them. |
-| O-9 | Direction symbols on `aj.` coordinates: open-sided ranges beside them (`43218500_>`, `<_156777`), and the risk of reading `<` and `>` as less-than and greater-than | Keep one range rule for every prefix, and say in the spec that `<` and `>` mark direction, not comparison. Revisit if the group finds them error-prone; the alternative is to require both bounds on `aj.` ranges. |
+### 8.1 Answered (Alex Wagner, 2026-12-05)
+
+Alex answered all nine questions of the 2026-12-04 draft in a comment on the worked-examples deck. The answers are applied throughout this draft.
+
+| ID | Question (2026-12-04 draft) | Answer | Applied in |
+|---|---|---|---|
+| O-1 | Mark interbase explicitly, so that values are not pasted into 1-based tools? | Not marked in the notation, as in BED files, which have used interbase for years without marking it. A UI may show it. | §1 |
+| O-2 | Where does the homology/evidence flag go for `aj.`? | Homology is not an inherent property, so it is not part of SPDIR. | §3.4, §4.17, §7.3 |
+| O-3 | Empty literal: empty St means `""` for `va.`, while an empty linker means "absent" for `aj.` | An empty state is not allowed. A deletion is an RLE of length 0. Empty means absent, with no exceptions. | §1, §2, §3.1, §4.6, §6 |
+| O-4 | Prefixes for `tm.`, `dm.`, `cpb.` and list syntax | Use the VRS computed-identifier table, which is the full list. A haplotype is `cpb.` (CisPhasedBlock). | §1, §4.16, §7.3 |
+| O-5 | Ranged start and end on `va.`: guidance or policy? | Implementation guidance, not policy. Ranges in Alleles are sometimes appropriate. | §3.1, §4.6, §4.8, §4.10, §7.1 |
+| O-6 | `copyChange` token form | Hyphenated labels, mirroring the VRS spec. | §3.3 |
+| O-7 | S: RefSeq accession, refget `SQ.`, or both | Any sequence identifier, such as a refget `SQ.` identifier or a RefSeq accession. No preference is stated. | §2, §4.10 |
+| O-8 | Revisit "always five fields" | As many fields as each type needs. `cn.` and `cx.` now have four. | §1, §3.2, §3.3, §4.6, §4.9–4.11, §6 |
+| O-9 | Direction symbols on `aj.` coordinates beside open-sided ranges, and the risk of reading `<` and `>` as comparisons | Symbol first, then the coordinate or range: `>43218500`, `>_43218500`, `>43218500_`. | §3.4, §4.12–4.17 |
+
+### 8.2 Still open
+
+These follow from the answers above.
+
+| # | Question | From | Working default in this draft |
+|---|---|---|---|
+| 1 | A list syntax for `cpb.` and `dm.`, and the fields for `tm.`, `dm.` and `cpb.` | O-4 | Undefined. Alex confirmed the prefixes come from the VRS table, but the original question also asked for a list syntax, which is still undecided. |
+| 2 | A `va.` deletion with ranged ends cannot be an RLE: its subunit length is not one integer. Is `0` with R empty, a LengthExpression, right? | O-3 | `0` with R empty, read as `LengthExpression {length: 0}` (section 4.6). Needs confirming. |
+| 3 | "As many fields as relevant": a fixed count per prefix, or should trailing empty fields be dropped on each expression? | O-8 | Fixed count per prefix: `va.` and `aj.` keep an empty fifth field, `cn.` and `cx.` have four. The other reading would change `va.` literals like `…:G:` to `…:G`. |
 
 ## References
 
 - GA4GH VRS 2.0: Allele, SequenceLocation, Reference Length Expression, Length Expression, CopyNumberCount, CopyNumberChange, Adjacency, Normalization, Computed Identifiers — https://vrs.ga4gh.org/en/2.0/
 - Holmes JB, Moyer E, Phan L, Maglott D, Kattman BL. *SPDI: data model for variants and applications at NCBI.* Bioinformatics 36(6):1902–1907 (2020). doi:10.1093/bioinformatics/btz856
 - SPDIR DRAFT v1 slides (2026-11-20) and VRS-and-SPDIR slides (2026-10-31): [`../Slides`](../Slides)
+- SPDIR v2: Worked Examples (slide deck, updated 2026-12-06 with Alex Wagner's 2026-12-05 answers to O-1 to O-9): https://claude.ai/artifact/U1sbqQSWwUZjFZEF8t7WZ5
 - SPDI-SV specification draft v0.4 (removed from the repo in commit f551a13; recoverable from history)
 - Discussion: https://github.com/ncbi/dbvar/issues/48
