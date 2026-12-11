@@ -8,6 +8,10 @@
 
 ## What changed in this revision
 
+### Update 2026-12-11: the sequence field is a reference
+
+S names a sequence; it does not carry it. Any identifier is allowed, because a familiar accession such as `NC_000007.14` keeps expressions readable. The cost is that turning an SPDIR expression into a full VRS object needs a lookup, or generation of the refget identifier, to supply `sequenceReference.refgetAccession`. This is now a principle (section 1, item 7) and is reflected in sections 2, 3, 4.10, 6 and 7.
+
 ### Update 2026-12-10: answers to O-1 to O-9
 
 On 2026-12-05 Alex Wagner answered all nine open questions of the 2026-12-04 draft (section 8.1). This update applies them:
@@ -49,16 +53,20 @@ This draft also:
 
 1. **Format.** Every SPDIR expression is `prefix.` followed by a fixed number of colon-delimited fields for its prefix: five for `va.` and `aj.` (`pre.f1:f2:f3:f4:f5`), four for `cn.` and `cx.` (`pre.f1:f2:f3:f4`). An empty field is left empty, with no whitespace (O-8). Whether trailing empty fields may be dropped on each expression is still open (section 8.2).
 2. **Prefix vocabulary.** The prefix is the lowercase VRS type prefix of the object being expressed: `va.`, `cn.`, `cx.`, `aj.` (section 3). The VRS computed-identifier table also defines `tm.` (Terminus), `dm.` (DerivativeMolecule) and `cpb.` (CisPhasedBlock, a haplotype). Their SPDIR fields are not yet defined (O-4; section 8.2).
-3. **Losslessness.** SPDIR → VRS → SPDIR must round-trip without loss of any **VRS inherent property**, which is any property that feeds the `ga4gh` digest. Optional, non-inherent properties (`id`, `name`, `aliases`, `extensions`, `expressions`, `digest`, etc.) are out of scope.
+3. **Losslessness.** SPDIR → VRS → SPDIR must round-trip without loss of any **VRS inherent property**, which is any property that feeds the `ga4gh` digest, once the sequence reference in S has been resolved (item 7). Optional, non-inherent properties (`id`, `name`, `aliases`, `extensions`, `expressions`, `digest`, etc.) are out of scope.
 4. **One field, one property.** A field always carries the same VRS property for a given prefix. Its meaning never changes with precision, variant size, or variant type.
 5. **Interbase.** All coordinates are 0-based interbase, as in SPDI and VRS. That includes both bounds of a range. This is not marked in the notation, as in BED; a user interface may show it (O-1).
 6. **Empty means absent.** An empty field means the VRS property is absent, with no exceptions. The `va.` state field is never empty: a deletion is an RLE of length 0 (O-3; section 3.1).
+7. **The sequence field is a reference.** S identifies a sequence; it does not carry the sequence or its digest. Allowing any identifier (O-7) is deliberate, because a familiar accession keeps an expression readable. The consequence is that SPDIR is not self-contained:
+   - To build a full VRS object, S must be resolved to the `sequenceReference.refgetAccession` (`SQ.…`) that VRS uses in its digest. That means a **lookup** (SeqRepo, or a refget service's alias lookup) or **generating** the identifier from the sequence itself (`SQ.` + sha512t24u of the sequence). An S written as `SQ.…` needs neither.
+   - Without that step, an SPDIR expression can be parsed and laid out as a VRS structure, but not given its `ga4gh:` computed identifier.
+   - Anything derived from the reference also needs the sequence: the deleted bases, the literal behind an RLE, and normalization itself.
 
 ## 2. Common lexical rules
 
 | Element | Syntax | VRS equivalent |
 |---|---|---|
-| Sequence (S) | Any sequence identifier, such as a versioned accession (`NC_000007.14`, `NM_…`, `NP_…`) or a refget accession (`SQ.…`) | `SequenceReference` (`refgetAccession`; a RefSeq accession is resolved through SeqRepo or refget) |
+| Sequence (S) | Any sequence identifier, such as a versioned accession (`NC_000007.14`, `NM_…`, `NP_…`) or a refget accession (`SQ.…`) | `SequenceReference.refgetAccession`. S is only a reference: an identifier other than `SQ.…` must be resolved by lookup, or the `SQ.` identifier generated from the sequence (section 1, item 7) |
 | Exact coordinate | `n` (a non-negative integer, without thousands separators) | integer |
 | Ranged coordinate | `a_b` | `Range` `[a, b]` |
 | Range with one open side | `a_` or `_b` (the open side is left empty) | `Range` `[a, null]` / `[null, b]` |
@@ -80,7 +88,7 @@ va.S:PS:PE:St:R
 
 | Field | VRS property | Allowed values |
 |---|---|---|
-| S | `location.sequenceReference` | sequence identifier |
+| S | `location.sequenceReference` | sequence identifier: a reference, resolved to a refget accession for VRS (section 1, item 7) |
 | PS | `location.start` | coordinate or range |
 | PE | `location.end` | coordinate or range |
 | St | `state` | sequence expression (see below); never empty |
@@ -156,9 +164,9 @@ aj.S1:C1:S2:C2:linker
 
 | Field | VRS property | Allowed values |
 |---|---|---|
-| S1 | `adjoinedSequences[0].sequenceReference` | sequence identifier |
+| S1 | `adjoinedSequences[0].sequenceReference` | sequence identifier: a reference, resolved to a refget accession for VRS (section 1, item 7) |
 | C1 | `adjoinedSequences[0].start` **or** `.end` | `>n` = `end: n` (leads into the junction); `<n` = `start: n` (leads away from it). n may be a range: `>a_b`, `<a_b`; an open side is left empty: `>a_`, `>_b`, `<a_`, `<_b` (section 4.17) |
-| S2 | `adjoinedSequences[1].sequenceReference` | sequence identifier; **always written**, even when it equals S1 |
+| S2 | `adjoinedSequences[1].sequenceReference` | as S1; **always written**, even when it equals S1 |
 | C2 | `adjoinedSequences[1].start` **or** `.end` | as C1 |
 | linker | `linker` | literal sequence, or a length for an unknown linker (LengthExpression); empty = no linker |
 
@@ -320,7 +328,7 @@ The same event can instead be asserted as `cn.NC_000008.12:25398284:25438284:3` 
 cn.SQ.jdEWLvLvT8827O59m1Agh5H3n6kTzBsJ:44905795:44909393:3_
 ```
 
-The VRS page gives only a refget accession, so S holds the `SQ.` identifier. S takes any sequence identifier (O-7).
+The VRS page gives only a refget accession, so S holds the `SQ.` identifier. S takes any sequence identifier (O-7). Written as `SQ.…`, S already is the refget accession, so no lookup is needed to build the VRS object; an accession such as `NC_000019.10` reads more easily but has to be resolved first (section 1, item 7).
 
 **With imprecise bounds** (*illustrative*; the bounds come from the inner/outer-bounds slide in the "VRS-and-SPDIR" deck). Outer bounds 9,999,750 and 10,005,250; inner bounds 10,000,250 and 10,004,750. A ranged start is `[outer, inner]` and a ranged end is `[inner, outer]`.
 
@@ -434,14 +442,20 @@ Tim proposed a unit count (`ATAC×3 → ×5`). VRS rejected that approach, and S
 
 ## 6. Round-trip and conformance
 
-**SPDIR → VRS.** Resolve S to a refget accession. Build the object from the field table for the prefix. For `aj.`, map the direction symbols: `>` to `end`, `<` to `start`.
+**SPDIR → VRS.**
 
-**VRS → SPDIR.** Normalize the VRS object first (fully-justified for Alleles, ordered for Adjacencies). Then write one field per inherent property.
+1. **Resolve S** (and S2 for `aj.`) to a refget accession, because S is only a reference (section 1, item 7). Look it up through SeqRepo or a refget service's aliases, or generate it from the sequence (`SQ.` + sha512t24u). An S already written as `SQ.…` is used as is.
+2. Build the object from the field table for the prefix. For `aj.`, map the direction symbols: `>` to `end`, `<` to `start`.
+3. Compute the `ga4gh:` identifier. This step depends on step 1.
+
+Steps 2 and 3 work offline; step 1 needs a sequence source unless S is already a refget accession.
+
+**VRS → SPDIR.** Normalize the VRS object first (fully-justified for Alleles, ordered for Adjacencies). Then write one field per inherent property. For S, either write the refget accession directly (`SQ.…`) or map it to a more readable identifier, such as a RefSeq accession, through an alias lookup. One sequence has many aliases, and which one is written does not change the VRS digest.
 
 | VRS class | Inherent properties (VRS 2.0) | SPDIR fields |
 |---|---|---|
 | Allele | `location`, `state` | S, PS, PE ← location; St, R ← state |
-| SequenceLocation | `sequenceReference`, `start`, `end` | S, PS, PE |
+| SequenceLocation | `sequenceReference`, `start`, `end` | S (a reference, resolved to `refgetAccession`), PS, PE |
 | LiteralSequenceExpression | `sequence` | St (letters) |
 | ReferenceLengthExpression | `length`, `repeatSubunitLength` (`sequence` not inherent) | St (length, or literal), R |
 | LengthExpression | `length` | St (number), R empty |
@@ -449,7 +463,7 @@ Tim proposed a unit count (`ATAC×3 → ×5`). VRS rejected that approach, and S
 | CopyNumberChange | `location`, `copyChange` | S, PS, PE, field 4 (token) |
 | Adjacency | `adjoinedSequences`, `linker` (`homology` not inherent) | S1, C1, S2, C2, linker |
 
-**What a conformant SPDIR expression guarantees:** a known prefix, the field count for that prefix (five for `va.` and `aj.`, four for `cn.` and `cx.`), PS and PE present for location-based prefixes, start ≤ end, a non-empty state for `va.`, and R present exactly when the state is an RLE.
+**What a conformant SPDIR expression guarantees:** a known prefix, the field count for that prefix (five for `va.` and `aj.`, four for `cn.` and `cx.`), PS and PE present for location-based prefixes, start ≤ end, a non-empty state for `va.`, and R present exactly when the state is an RLE. It does not guarantee that S resolves: that is checked when the expression is converted to VRS.
 
 ---
 
@@ -470,7 +484,7 @@ SPDI v1 (Holmes et al., *Bioinformatics* 36(6):1902, 2020) is `S:P:D:I`. S is an
 | Copy-number count | ❌ | ✅ `cn.` (4.10) |
 | Copy-number change relative to ploidy | ❌ | ✅ `cx.` (4.11) |
 | Novel junctions: translocations, inversion breakpoints, fusions | ❌ | ✅ `aj.`, including a linker (4.12–4.16) |
-| Round-trip to a GA4GH computed identifier (`ga4gh:VA.…`) | ⚠️ via the VRS `expressions` field only | ✅ for every inherent property |
+| Round-trip to a GA4GH computed identifier (`ga4gh:VA.…`) | ⚠️ via the VRS `expressions` field only | ✅ for every inherent property, once S is resolved to a refget accession |
 | Protein sequences | ✅ | ✅ `va.` on `NP_` |
 
 ### 7.2 What looks different to existing SPDI users
@@ -481,7 +495,7 @@ These are the changes Tim warned about: traditional SPDI alleles written with `v
 |---|---|---|---|
 | 1 | Prefix added | `NC_000001.11:…` | `va.NC_000001.11:…` |
 | 2 | Field 3 is an **end coordinate**, not deleted sequence or length | `…:40819438:CTCCTCCT:…` | `…:40819438:40819446:…` |
-| 3 | The deleted reference sequence is no longer written; it is derived from S/PS/PE | `…:A:G` | `…:12345:12346:G:` |
+| 3 | The deleted reference sequence is no longer written; it is derived from S/PS/PE, which needs the sequence S refers to | `…:A:G` | `…:12345:12346:G:` |
 | 4 | Field 4 may be a **length** rather than a literal, inside repeats and for all deletions | `…:CTCCTCCT:CTCCTCCTCCT` | `…:11:3` |
 | 5 | Deletions end in `0:<len>` | `…:ACGTTGCAAT:` | `…:<P>:<P+10>:0:10` |
 | 6 | Insertions have PS = PE | `…:P::ACGT` | `…:P:P:ACGT:` |
@@ -500,6 +514,7 @@ A bare `S:P:D:I` expression without a prefix remains SPDI v1. The prefix is what
 
 | Gap | Source | Disposition |
 |---|---|---|
+| A self-contained sequence reference | VRS `refgetAccession` | By design: S may be any identifier, for readability, so building a full VRS object needs a lookup or generation of the refget accession (section 1, item 7) |
 | Open-ended VRS `SequenceLocation` (only start or only end) | VRS allows it | Excluded by the bound rule (section 2). VRS → SPDIR is not total for these. |
 | `Adjacency.homology` / evidence flag | Tim's proposal | Out by design: not inherent, so not part of SPDIR (O-2) |
 | Terminus, DerivativeMolecule, CisPhasedBlock (haplotype) | VRS 2.0 (draft / trial use) | Prefixes `tm.`, `dm.`, `cpb.` come from the VRS identifier table (O-4); their SPDIR fields and list syntax are open (section 8.2) |
@@ -523,7 +538,7 @@ Alex answered all nine questions of the 2026-12-04 draft in a comment on the wor
 | O-4 | Prefixes for `tm.`, `dm.`, `cpb.` and list syntax | Use the VRS computed-identifier table, which is the full list. A haplotype is `cpb.` (CisPhasedBlock). | §1, §4.16, §7.3 |
 | O-5 | Ranged start and end on `va.`: guidance or policy? | Implementation guidance, not policy. Ranges in Alleles are sometimes appropriate. | §3.1, §4.6, §4.8, §4.10, §7.1 |
 | O-6 | `copyChange` token form | Hyphenated labels, mirroring the VRS spec. | §3.3 |
-| O-7 | S: RefSeq accession, refget `SQ.`, or both | Any sequence identifier, such as a refget `SQ.` identifier or a RefSeq accession. No preference is stated. | §2, §4.10 |
+| O-7 | S: RefSeq accession, refget `SQ.`, or both | Any sequence identifier, such as a refget `SQ.` identifier or a RefSeq accession. No preference is stated. S is a reference that must be resolved for VRS. | §1 (item 7), §2, §4.10, §6 |
 | O-8 | Revisit "always five fields" | As many fields as each type needs. `cn.` and `cx.` now have four. | §1, §3.2, §3.3, §4.6, §4.9–4.11, §6 |
 | O-9 | Direction symbols on `aj.` coordinates beside open-sided ranges, and the risk of reading `<` and `>` as comparisons | Symbol first, then the coordinate or range: `>43218500`, `>_43218500`, `>43218500_`. | §3.4, §4.12–4.17 |
 
