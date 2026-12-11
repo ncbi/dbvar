@@ -8,6 +8,10 @@
 
 ## What changed in this revision
 
+### Update 2026-12-11: endpoints and ranges
+
+An endpoint and a range are different things, and the draft now defines them (section 2, "Terms"). An endpoint is one of a location's two boundaries. A range is an uncertain integer value, which can hold an endpoint, a copy count or a length. Wording elsewhere is aligned: "ranged endpoint" throughout, and a range's open side is kept distinct from an absent endpoint.
+
 ### Update 2026-12-11: circular sequences
 
 On a circular sequence a location can span the origin. SPDIR writes this as VRS does, with PS greater than PE (`16500:100`). A negative PS (`-69:100`) is accepted on input and rewritten to that form (section 2, "Circular sequences").
@@ -68,19 +72,30 @@ This draft also:
 
 ## 2. Common lexical rules
 
+**Terms.** These are easy to blur, so the draft uses them strictly:
+
+- **Location:** the stretch of sequence a variant occupies, from its start to its end (PS to PE).
+- **Endpoint:** one of a location's two boundaries, its start (PS) or its end (PE). In `va.`, `cn.` and `cx.` every location has both. In `aj.`, each partner has exactly one, and its direction symbol says which (section 3.4).
+- **Range:** an uncertain integer value, "somewhere from *a* to *b*" inclusive (VRS `Range`). A range is a kind of value, not a position. It can hold an endpoint, a copy count (`3_`) or a length (`120_130`).
+- **Ranged endpoint:** an endpoint whose value is a range. The range says where that one boundary may fall. It is not a stretch of sequence.
+- **Open side of a range:** a range missing one bound, such as `10004750_` ("at or after 10004750"). The endpoint is still there; only its bound is one-sided.
+- **Open-ended location:** a location missing an endpoint altogether, which VRS allows by leaving `start` or `end` null. SPDIR does not allow it (the bound rule below).
+
+So `100000_105000:200000_205000` is a location with two ranged endpoints: the start falls somewhere from 100000 to 105000, and the end somewhere from 200000 to 205000. It does **not** mean the interval from 100000 to 205000.
+
 | Element | Syntax | VRS equivalent |
 |---|---|---|
 | Sequence (S) | Any sequence identifier, such as a versioned accession (`NC_000007.14`, `NM_…`, `NP_…`) or a refget accession (`SQ.…`) | `SequenceReference.refgetAccession`. S is only a reference: an identifier other than `SQ.…` must be resolved by lookup, or the `SQ.` identifier generated from the sequence (section 1, item 7) |
 | Exact coordinate | `n` (a non-negative integer, without thousands separators; a negative PS is accepted on input for circular sequences only, see below) | integer |
-| Ranged coordinate | `a_b` | `Range` `[a, b]` |
-| Range with one open side | `a_` or `_b` (the open side is left empty) | `Range` `[a, null]` / `[null, b]` |
+| Range (an endpoint, copy count or length) | `a_b` | `Range` `[a, b]` |
+| Range with one open side | `a_` or `_b` (the open side is left empty; a one-sided bound, not an absent endpoint) | `Range` `[a, null]` / `[null, b]` |
 | Literal sequence | uppercase IUPAC residues (`ACGT…`, amino acids, `*`) | `LiteralSequenceExpression.sequence` |
 | Length | integer or ranged integer | `…Expression.length` |
 | Empty field | nothing between the colons | property absent (`null`), with no exceptions (O-3) |
 
-Ranges use an underscore, which has no other meaning in SPDIR. A hyphen would read like a minus sign. An open side is simply left out: `3_` means three or more, and `_10000250` means at most 10000250. Because each range now sits in its own field, the underscore no longer separates a start range from an end range as it did in the Nov 20 draft.
+Ranges use an underscore, which has no other meaning in SPDIR. A hyphen would read like a minus sign. An open side is simply left out: `3_` means three or more, and `_10000250` means at most 10000250. Because each endpoint now has its own field, the underscore no longer separates the start's range from the end's range as it did in the Nov 20 draft.
 
-**Bound rule (Larry).** For `va.`, `cn.` and `cx.`, **PS and PE are both required**. A range must have at least one integer bound. A fully open endpoint is not allowed. VRS itself allows an open-ended `SequenceLocation` (only `start` or only `end`); SPDIR deliberately does not (see section 7.3). On a linear sequence PS ≤ PE; the one exception is below.
+**Bound rule (Larry).** For `va.`, `cn.` and `cx.`, **PS and PE are both required**: every location has both endpoints. An endpoint's value may be a range, and a range must have at least one integer bound. So a range with one open side (`10004750_`) is allowed, but an absent endpoint is not. VRS itself allows an open-ended `SequenceLocation` (only `start` or only `end`); SPDIR deliberately does not (see section 7.3). On a linear sequence PS ≤ PE; the one exception is below.
 
 **Circular sequences.** VRS 2.0 allows `0 ≤ end ≤ start ≤ n` on a circular sequence of length *n*, where `end < start` means the location spans the origin. SPDIR follows it:
 
@@ -140,7 +155,7 @@ RLE `sequence` is **not** an inherent VRS property, so writing a repeat with or 
 > | a minimum or maximum copy count | `cn.` | an open range, e.g. `3_` (at least 3) or `_1` (at most 1) |
 > | only that it is a loss or a gain | `cx.` | `loss`, `gain`, or a finer token (section 3.3) |
 >
-> `va.` with ranged start and end is still valid, and sometimes the right choice. This is guidance on common, useful forms, not a policy (O-5). It concerns ranged **coordinates** only. A precise location with a ranged **length** in the state, such as a gel-sized repeat (section 4.8), is unaffected.
+> `va.` with ranged start and end is still valid, and sometimes the right choice. This is guidance on common, useful forms, not a policy (O-5). It concerns ranged **endpoints** only. A precise location with a ranged **length** in the state, such as a gel-sized repeat (section 4.8), is unaffected.
 
 ### 3.2 `cn.` — CopyNumberCount
 
@@ -323,7 +338,7 @@ This is a repeat allele sized by gel, as in Huntington's-type diagnostics. The l
 va.NC_000004.12:<PS>:<PE>:120_130:
 ```
 
-VRS allows this. The location is precise and only the length is ranged, so the guidance in section 3.1 on ranged coordinates does not apply. Ranged start and end on `va.` are allowed too, though `cn.` or `cx.` is often more useful (O-5).
+VRS allows this. The location is precise and only the length is ranged, so the guidance in section 3.1 on ranged endpoints does not apply. Ranged start and end on `va.` are allowed too, though `cn.` or `cx.` is often more useful (O-5).
 
 ### 4.9 Allele, tandem duplication (SPDI-SV v0.4 §8.7, *illustrative*)
 
@@ -350,7 +365,7 @@ cn.SQ.jdEWLvLvT8827O59m1Agh5H3n6kTzBsJ:44905795:44909393:3_
 
 The VRS page gives only a refget accession, so S holds the `SQ.` identifier. S takes any sequence identifier (O-7). Written as `SQ.…`, S already is the refget accession, so no lookup is needed to build the VRS object; an accession such as `NC_000019.10` reads more easily but has to be resolved first (section 1, item 7).
 
-**With imprecise bounds** (*illustrative*; the bounds come from the inner/outer-bounds slide in the "VRS-and-SPDIR" deck). Outer bounds 9,999,750 and 10,005,250; inner bounds 10,000,250 and 10,004,750. A ranged start is `[outer, inner]` and a ranged end is `[inner, outer]`.
+**With imprecise bounds** (*illustrative*; the bounds come from the inner/outer-bounds slide in the "VRS-and-SPDIR" deck). Outer bounds 9,999,750 and 10,005,250; inner bounds 10,000,250 and 10,004,750. Each endpoint gets its own range: the start's runs from the outer to the inner bound (`[outer, inner]`), and the end's from the inner to the outer bound (`[inner, outer]`). The ranges say where each boundary may fall; the copy-number segment itself lies between the two endpoints.
 
 ```json
 {"type": "CopyNumberCount", "copies": 1,
@@ -361,11 +376,11 @@ The VRS page gives only a refget accession, so S holds the `SQ.` identifier. S t
 ```
 cn.NC_000007.14:9999750_10000250:10004750_10005250:1        one copy
 cn.NC_000007.14:9999750_10000250:10004750_10005250:3_       three or more copies
-cn.NC_000007.14:_10000250:10004750_:1                       inner bounds only; outer side open
+cn.NC_000007.14:_10000250:10004750_:1                       inner bounds only; each range's outer side is open
 cx.NC_000007.14:9999750_10000250:10004750_10005250:loss     the same segment as a change
 ```
 
-The inner-bounds-only form satisfies the bound rule (section 2), because each range keeps one defined coordinate. This is where ranged endpoints usually belong (O-5).
+The inner-bounds-only form satisfies the bound rule (section 2): both endpoints are present, and each endpoint's range keeps one defined bound. This is where ranged endpoints usually belong (O-5).
 
 ### 4.11 CopyNumberChange (VRS CopyNumberChange page)
 
@@ -429,7 +444,7 @@ Grouping several junctions into a derivative molecule would use the VRS `dm.` pr
 
 ### 4.17 Adjacency with imprecise breakpoints (*illustrative*, built on 4.16)
 
-A ranged coordinate keeps its direction symbol, which comes first. The symbol still says whether the partner leads into or away from the junction, and the range says where along the sequence the junction may fall.
+A ranged endpoint keeps its direction symbol, which comes first. The symbol still says whether the partner leads into or away from the junction, and the range says where along the sequence the junction may fall.
 
 ```
 aj.NC_000002.11:>43218860_43218866:NC_000008.10:>119833868_119833874:    microhomology: 6 shared bases (VRS homology: true)
@@ -535,7 +550,7 @@ A bare `S:P:D:I` expression without a prefix remains SPDI v1. The prefix is what
 | Gap | Source | Disposition |
 |---|---|---|
 | A self-contained sequence reference | VRS `refgetAccession` | By design: S may be any identifier, for readability, so building a full VRS object needs a lookup or generation of the refget accession (section 1, item 7) |
-| Open-ended VRS `SequenceLocation` (only start or only end) | VRS allows it | Excluded by the bound rule (section 2). VRS → SPDIR is not total for these. |
+| Open-ended VRS `SequenceLocation` (an absent start or end, not a range with an open side) | VRS allows it | Excluded by the bound rule (section 2). VRS → SPDIR is not total for these. |
 | `Adjacency.homology` / evidence flag | Tim's proposal | Out by design: not inherent, so not part of SPDIR (O-2) |
 | Terminus, DerivativeMolecule, CisPhasedBlock (haplotype) | VRS 2.0 (draft / trial use) | Prefixes `tm.`, `dm.`, `cpb.` come from the VRS identifier table (O-4); their SPDIR fields and list syntax are open (section 8.2) |
 | Literal repeat unit (e.g. `CAG`) | #48 discussion | Out by design: not a VRS property; derivable from the reference (section 5) |
