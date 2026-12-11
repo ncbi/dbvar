@@ -8,6 +8,10 @@
 
 ## What changed in this revision
 
+### Update 2026-12-11: bound rule removed
+
+SPDIR no longer requires both PS and PE. Because an empty field means absent, leaving PS or PE empty writes an open-ended VRS location (only `start` or only `end`), which VRS allows. VRS → SPDIR therefore no longer excludes these locations.
+
 ### Update 2026-12-11: endpoints and ranges
 
 An endpoint and a range are different things, and the draft now defines them (section 2, "Terms"). An endpoint is one of a location's two boundaries. A range is an uncertain integer value, which can hold an endpoint, a copy count or a length. Wording elsewhere is aligned: "ranged endpoint" throughout, and a range's open side is kept distinct from an absent endpoint.
@@ -79,7 +83,7 @@ This draft also:
 - **Range:** an uncertain integer value, "somewhere from *a* to *b*" inclusive (VRS `Range`). A range is a kind of value, not a position. It can hold an endpoint, a copy count (`3_`) or a length (`120_130`).
 - **Ranged endpoint:** an endpoint whose value is a range. The range says where that one boundary may fall. It is not a stretch of sequence.
 - **Open side of a range:** a range missing one bound, such as `10004750_` ("at or after 10004750"). The endpoint is still there; only its bound is one-sided.
-- **Open-ended location:** a location missing an endpoint altogether, which VRS allows by leaving `start` or `end` null. SPDIR does not allow it (the bound rule below).
+- **Open-ended location:** a location missing an endpoint altogether, which VRS allows by leaving `start` or `end` null. SPDIR writes it the same way, by leaving PS or PE empty (section 1, item 6). This is different from a range with an open side, where the endpoint is still present.
 
 So `100000_105000:200000_205000` is a location with two ranged endpoints: the start falls somewhere from 100000 to 105000, and the end somewhere from 200000 to 205000. It does **not** mean the interval from 100000 to 205000.
 
@@ -95,7 +99,7 @@ So `100000_105000:200000_205000` is a location with two ranged endpoints: the st
 
 Ranges use an underscore, which has no other meaning in SPDIR. A hyphen would read like a minus sign. An open side is simply left out: `3_` means three or more, and `_10000250` means at most 10000250. Because each endpoint now has its own field, the underscore no longer separates the start's range from the end's range as it did in the Nov 20 draft.
 
-**Bound rule (Larry).** For `va.`, `cn.` and `cx.`, **PS and PE are both required**: every location has both endpoints. An endpoint's value may be a range, and a range must have at least one integer bound. So a range with one open side (`10004750_`) is allowed, but an absent endpoint is not. VRS itself allows an open-ended `SequenceLocation` (only `start` or only `end`); SPDIR deliberately does not (see section 7.3). On a linear sequence PS ≤ PE; the one exception is below.
+When both endpoints are present on a linear sequence, PS ≤ PE. The one exception is below.
 
 **Circular sequences.** VRS 2.0 allows `0 ≤ end ≤ start ≤ n` on a circular sequence of length *n*, where `end < start` means the location spans the origin. SPDIR follows it:
 
@@ -380,7 +384,7 @@ cn.NC_000007.14:_10000250:10004750_:1                       inner bounds only; e
 cx.NC_000007.14:9999750_10000250:10004750_10005250:loss     the same segment as a change
 ```
 
-The inner-bounds-only form satisfies the bound rule (section 2): both endpoints are present, and each endpoint's range keeps one defined bound. This is where ranged endpoints usually belong (O-5).
+In the inner-bounds-only form both endpoints are still present; only each range's outer side is open. Leaving PS or PE empty instead would make the location open-ended (section 2, "Terms"). This is where ranged endpoints usually belong (O-5).
 
 ### 4.11 CopyNumberChange (VRS CopyNumberChange page)
 
@@ -498,7 +502,7 @@ Steps 2 and 3 work offline; step 1 needs a sequence source unless S is already a
 | CopyNumberChange | `location`, `copyChange` | S, PS, PE, field 4 (token) |
 | Adjacency | `adjoinedSequences`, `linker` (`homology` not inherent) | S1, C1, S2, C2, linker |
 
-**What a conformant SPDIR expression guarantees:** a known prefix, the field count for that prefix (five for `va.` and `aj.`, four for `cn.` and `cx.`), PS and PE present for location-based prefixes, start ≤ end (or start > end on a circular sequence, for a location spanning the origin), no negative coordinates in canonical form, a non-empty state for `va.`, and R present exactly when the state is an RLE. It does not guarantee that S resolves: that is checked when the expression is converted to VRS.
+**What a conformant SPDIR expression guarantees:** a known prefix, the field count for that prefix (five for `va.` and `aj.`, four for `cn.` and `cx.`), start ≤ end when both endpoints are present (or start > end on a circular sequence, for a location spanning the origin), no negative coordinates in canonical form, a non-empty state for `va.`, and R present exactly when the state is an RLE. It does not guarantee that S resolves: that is checked when the expression is converted to VRS.
 
 ---
 
@@ -550,7 +554,6 @@ A bare `S:P:D:I` expression without a prefix remains SPDI v1. The prefix is what
 | Gap | Source | Disposition |
 |---|---|---|
 | A self-contained sequence reference | VRS `refgetAccession` | By design: S may be any identifier, for readability, so building a full VRS object needs a lookup or generation of the refget accession (section 1, item 7) |
-| Open-ended VRS `SequenceLocation` (an absent start or end, not a range with an open side) | VRS allows it | Excluded by the bound rule (section 2). VRS → SPDIR is not total for these. |
 | `Adjacency.homology` / evidence flag | Tim's proposal | Out by design: not inherent, so not part of SPDIR (O-2) |
 | Terminus, DerivativeMolecule, CisPhasedBlock (haplotype) | VRS 2.0 (draft / trial use) | Prefixes `tm.`, `dm.`, `cpb.` come from the VRS identifier table (O-4); their SPDIR fields and list syntax are open (section 8.2) |
 | Literal repeat unit (e.g. `CAG`) | #48 discussion | Out by design: not a VRS property; derivable from the reference (section 5) |
