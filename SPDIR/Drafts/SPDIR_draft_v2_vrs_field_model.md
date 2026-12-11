@@ -8,6 +8,22 @@
 
 ## What changed in this revision
 
+### Update 2026-12-11: bound rule removed
+
+SPDIR no longer requires both PS and PE. Because an empty field means absent, leaving PS or PE empty writes an open-ended VRS location (only `start` or only `end`), which VRS allows. VRS → SPDIR therefore no longer excludes these locations.
+
+### Update 2026-12-11: endpoints and ranges
+
+An endpoint and a range are different things, and the draft now defines them (section 2, "Terms"). An endpoint is one of a location's two boundaries. A range is an uncertain integer value, which can hold an endpoint, a copy count or a length. Wording elsewhere is aligned: "ranged endpoint" throughout, and a range's open side is kept distinct from an absent endpoint.
+
+### Update 2026-12-11: circular sequences
+
+On a circular sequence a location can span the origin. SPDIR writes this as VRS does, with PS greater than PE (`16500:100`). A negative PS (`-69:100`) is accepted on input and rewritten to that form (section 2, "Circular sequences").
+
+### Update 2026-12-11: the sequence field is a reference
+
+S names a sequence; it does not carry it. Any identifier is allowed, because a familiar accession such as `NC_000007.14` keeps expressions readable. The cost is that turning an SPDIR expression into a full VRS object needs a lookup, or generation of the refget identifier, to supply `sequenceReference.refgetAccession`. This is now a principle (section 1, item 7) and is reflected in sections 2, 3, 4.10, 6 and 7.
+
 ### Update 2026-12-10: answers to O-1 to O-9
 
 On 2026-12-05 Alex Wagner answered all nine open questions of the 2026-12-04 draft (section 8.1). This update applies them:
@@ -49,26 +65,57 @@ This draft also:
 
 1. **Format.** Every SPDIR expression is `prefix.` followed by a fixed number of colon-delimited fields for its prefix: five for `va.` and `aj.` (`pre.f1:f2:f3:f4:f5`), four for `cn.` and `cx.` (`pre.f1:f2:f3:f4`). An empty field is left empty, with no whitespace (O-8). Whether trailing empty fields may be dropped on each expression is still open (section 8.2).
 2. **Prefix vocabulary.** The prefix is the lowercase VRS type prefix of the object being expressed: `va.`, `cn.`, `cx.`, `aj.` (section 3). The VRS computed-identifier table also defines `tm.` (Terminus), `dm.` (DerivativeMolecule) and `cpb.` (CisPhasedBlock, a haplotype). Their SPDIR fields are not yet defined (O-4; section 8.2).
-3. **Losslessness.** SPDIR → VRS → SPDIR must round-trip without loss of any **VRS inherent property**, which is any property that feeds the `ga4gh` digest. Optional, non-inherent properties (`id`, `name`, `aliases`, `extensions`, `expressions`, `digest`, etc.) are out of scope.
+3. **Losslessness.** SPDIR → VRS → SPDIR must round-trip without loss of any **VRS inherent property**, which is any property that feeds the `ga4gh` digest, once the sequence reference in S has been resolved (item 7). Optional, non-inherent properties (`id`, `name`, `aliases`, `extensions`, `expressions`, `digest`, etc.) are out of scope.
 4. **One field, one property.** A field always carries the same VRS property for a given prefix. Its meaning never changes with precision, variant size, or variant type.
 5. **Interbase.** All coordinates are 0-based interbase, as in SPDI and VRS. That includes both bounds of a range. This is not marked in the notation, as in BED; a user interface may show it (O-1).
 6. **Empty means absent.** An empty field means the VRS property is absent, with no exceptions. The `va.` state field is never empty: a deletion is an RLE of length 0 (O-3; section 3.1).
+7. **The sequence field is a reference.** S identifies a sequence; it does not carry the sequence or its digest. Allowing any identifier (O-7) is deliberate, because a familiar accession keeps an expression readable. The consequence is that SPDIR is not self-contained:
+   - To build a full VRS object, S must be resolved to the `sequenceReference.refgetAccession` (`SQ.…`) that VRS uses in its digest. That means a **lookup** (SeqRepo, or a refget service's alias lookup) or **generating** the identifier from the sequence itself (`SQ.` + sha512t24u of the sequence). An S written as `SQ.…` needs neither.
+   - Without that step, an SPDIR expression can be parsed and laid out as a VRS structure, but not given its `ga4gh:` computed identifier.
+   - Anything derived from the reference also needs the sequence: the deleted bases, the literal behind an RLE, normalization itself, and checking or rewriting a location that spans the origin of a circular sequence (section 2).
 
 ## 2. Common lexical rules
 
+**Terms.** These are easy to blur, so the draft uses them strictly:
+
+- **Location:** the stretch of sequence a variant occupies, from its start to its end (PS to PE).
+- **Endpoint:** one of a location's two boundaries, its start (PS) or its end (PE). In `va.`, `cn.` and `cx.` every location has both. In `aj.`, each partner has exactly one, and its direction symbol says which (section 3.4).
+- **Range:** an uncertain integer value, "somewhere from *a* to *b*" inclusive (VRS `Range`). A range is a kind of value, not a position. It can hold an endpoint, a copy count (`3_`) or a length (`120_130`).
+- **Ranged endpoint:** an endpoint whose value is a range. The range says where that one boundary may fall. It is not a stretch of sequence.
+- **Open side of a range:** a range missing one bound, such as `10004750_` ("at or after 10004750"). The endpoint is still there; only its bound is one-sided.
+- **Open-ended location:** a location missing an endpoint altogether, which VRS allows by leaving `start` or `end` null. SPDIR writes it the same way, by leaving PS or PE empty (section 1, item 6). This is different from a range with an open side, where the endpoint is still present.
+
+So `100000_105000:200000_205000` is a location with two ranged endpoints: the start falls somewhere from 100000 to 105000, and the end somewhere from 200000 to 205000. It does **not** mean the interval from 100000 to 205000.
+
 | Element | Syntax | VRS equivalent |
 |---|---|---|
-| Sequence (S) | Any sequence identifier, such as a versioned accession (`NC_000007.14`, `NM_…`, `NP_…`) or a refget accession (`SQ.…`) | `SequenceReference` (`refgetAccession`; a RefSeq accession is resolved through SeqRepo or refget) |
-| Exact coordinate | `n` (a non-negative integer, without thousands separators) | integer |
-| Ranged coordinate | `a_b` | `Range` `[a, b]` |
-| Range with one open side | `a_` or `_b` (the open side is left empty) | `Range` `[a, null]` / `[null, b]` |
+| Sequence (S) | Any sequence identifier, such as a versioned accession (`NC_000007.14`, `NM_…`, `NP_…`) or a refget accession (`SQ.…`) | `SequenceReference.refgetAccession`. S is only a reference: an identifier other than `SQ.…` must be resolved by lookup, or the `SQ.` identifier generated from the sequence (section 1, item 7) |
+| Exact coordinate | `n` (a non-negative integer, without thousands separators; a negative PS is accepted on input for circular sequences only, see below) | integer |
+| Range (an endpoint, copy count or length) | `a_b` | `Range` `[a, b]` |
+| Range with one open side | `a_` or `_b` (the open side is left empty; a one-sided bound, not an absent endpoint) | `Range` `[a, null]` / `[null, b]` |
 | Literal sequence | uppercase IUPAC residues (`ACGT…`, amino acids, `*`) | `LiteralSequenceExpression.sequence` |
 | Length | integer or ranged integer | `…Expression.length` |
 | Empty field | nothing between the colons | property absent (`null`), with no exceptions (O-3) |
 
-Ranges use an underscore, which has no other meaning in SPDIR. A hyphen would read like a minus sign. An open side is simply left out: `3_` means three or more, and `_10000250` means at most 10000250. Because each range now sits in its own field, the underscore no longer separates a start range from an end range as it did in the Nov 20 draft.
+Ranges use an underscore, which has no other meaning in SPDIR. A hyphen would read like a minus sign. An open side is simply left out: `3_` means three or more, and `_10000250` means at most 10000250. Because each endpoint now has its own field, the underscore no longer separates the start's range from the end's range as it did in the Nov 20 draft.
 
-**Bound rule (Larry).** For `va.`, `cn.` and `cx.`, **PS and PE are both required**. A range must have at least one integer bound. A fully open endpoint is not allowed. VRS itself allows an open-ended `SequenceLocation` (only `start` or only `end`); SPDIR deliberately does not (see section 7.3).
+When both endpoints are present on a linear sequence, PS ≤ PE. The one exception is below.
+
+**Circular sequences.** VRS 2.0 allows `0 ≤ end ≤ start ≤ n` on a circular sequence of length *n*, where `end < start` means the location spans the origin. SPDIR follows it:
+
+- **Canonical form: PS greater than PE.** This is exactly the VRS form, so it stays one-to-one and needs no arithmetic. For example, a 169-base deletion on the human mitochondrial genome (`NC_012920.1`, 16,569 bp) running from 16500 across the origin to 100:
+
+  ```
+  va.NC_012920.1:16500:100:0:169
+  ```
+
+- **Input form: a negative PS.** A negative PS counts back from the origin, so `-69` means 69 bases before it, that is *n* − 69 = 16500. It is accepted on input and rewritten to the canonical form before an expression is stored, compared or converted to VRS. It is never produced on output. Only PS may be negative, including either bound of a PS range.
+
+  ```
+  va.NC_012920.1:-69:100:0:169      input only; rewritten to va.NC_012920.1:16500:100:0:169
+  ```
+
+- **Both forms need the sequence.** Whether S is circular, and its length *n* for the rewrite, come from the sequence S refers to (section 1, item 7). SPDIR has no field for VRS's optional `circular` flag. PS greater than PE, or a negative PS, on a linear sequence is an error.
 
 ## 3. Field model by prefix
 
@@ -80,7 +127,7 @@ va.S:PS:PE:St:R
 
 | Field | VRS property | Allowed values |
 |---|---|---|
-| S | `location.sequenceReference` | sequence identifier |
+| S | `location.sequenceReference` | sequence identifier: a reference, resolved to a refget accession for VRS (section 1, item 7) |
 | PS | `location.start` | coordinate or range |
 | PE | `location.end` | coordinate or range |
 | St | `state` | sequence expression (see below); never empty |
@@ -112,7 +159,7 @@ RLE `sequence` is **not** an inherent VRS property, so writing a repeat with or 
 > | a minimum or maximum copy count | `cn.` | an open range, e.g. `3_` (at least 3) or `_1` (at most 1) |
 > | only that it is a loss or a gain | `cx.` | `loss`, `gain`, or a finer token (section 3.3) |
 >
-> `va.` with ranged start and end is still valid, and sometimes the right choice. This is guidance on common, useful forms, not a policy (O-5). It concerns ranged **coordinates** only. A precise location with a ranged **length** in the state, such as a gel-sized repeat (section 4.8), is unaffected.
+> `va.` with ranged start and end is still valid, and sometimes the right choice. This is guidance on common, useful forms, not a policy (O-5). It concerns ranged **endpoints** only. A precise location with a ranged **length** in the state, such as a gel-sized repeat (section 4.8), is unaffected.
 
 ### 3.2 `cn.` — CopyNumberCount
 
@@ -156,9 +203,9 @@ aj.S1:C1:S2:C2:linker
 
 | Field | VRS property | Allowed values |
 |---|---|---|
-| S1 | `adjoinedSequences[0].sequenceReference` | sequence identifier |
+| S1 | `adjoinedSequences[0].sequenceReference` | sequence identifier: a reference, resolved to a refget accession for VRS (section 1, item 7) |
 | C1 | `adjoinedSequences[0].start` **or** `.end` | `>n` = `end: n` (leads into the junction); `<n` = `start: n` (leads away from it). n may be a range: `>a_b`, `<a_b`; an open side is left empty: `>a_`, `>_b`, `<a_`, `<_b` (section 4.17) |
-| S2 | `adjoinedSequences[1].sequenceReference` | sequence identifier; **always written**, even when it equals S1 |
+| S2 | `adjoinedSequences[1].sequenceReference` | as S1; **always written**, even when it equals S1 |
 | C2 | `adjoinedSequences[1].start` **or** `.end` | as C1 |
 | linker | `linker` | literal sequence, or a length for an unknown linker (LengthExpression); empty = no linker |
 
@@ -295,7 +342,7 @@ This is a repeat allele sized by gel, as in Huntington's-type diagnostics. The l
 va.NC_000004.12:<PS>:<PE>:120_130:
 ```
 
-VRS allows this. The location is precise and only the length is ranged, so the guidance in section 3.1 on ranged coordinates does not apply. Ranged start and end on `va.` are allowed too, though `cn.` or `cx.` is often more useful (O-5).
+VRS allows this. The location is precise and only the length is ranged, so the guidance in section 3.1 on ranged endpoints does not apply. Ranged start and end on `va.` are allowed too, though `cn.` or `cx.` is often more useful (O-5).
 
 ### 4.9 Allele, tandem duplication (SPDI-SV v0.4 §8.7, *illustrative*)
 
@@ -320,9 +367,9 @@ The same event can instead be asserted as `cn.NC_000008.12:25398284:25438284:3` 
 cn.SQ.jdEWLvLvT8827O59m1Agh5H3n6kTzBsJ:44905795:44909393:3_
 ```
 
-The VRS page gives only a refget accession, so S holds the `SQ.` identifier. S takes any sequence identifier (O-7).
+The VRS page gives only a refget accession, so S holds the `SQ.` identifier. S takes any sequence identifier (O-7). Written as `SQ.…`, S already is the refget accession, so no lookup is needed to build the VRS object; an accession such as `NC_000019.10` reads more easily but has to be resolved first (section 1, item 7).
 
-**With imprecise bounds** (*illustrative*; the bounds come from the inner/outer-bounds slide in the "VRS-and-SPDIR" deck). Outer bounds 9,999,750 and 10,005,250; inner bounds 10,000,250 and 10,004,750. A ranged start is `[outer, inner]` and a ranged end is `[inner, outer]`.
+**With imprecise bounds** (*illustrative*; the bounds come from the inner/outer-bounds slide in the "VRS-and-SPDIR" deck). Outer bounds 9,999,750 and 10,005,250; inner bounds 10,000,250 and 10,004,750. Each endpoint gets its own range: the start's runs from the outer to the inner bound (`[outer, inner]`), and the end's from the inner to the outer bound (`[inner, outer]`). The ranges say where each boundary may fall; the copy-number segment itself lies between the two endpoints.
 
 ```json
 {"type": "CopyNumberCount", "copies": 1,
@@ -333,11 +380,11 @@ The VRS page gives only a refget accession, so S holds the `SQ.` identifier. S t
 ```
 cn.NC_000007.14:9999750_10000250:10004750_10005250:1        one copy
 cn.NC_000007.14:9999750_10000250:10004750_10005250:3_       three or more copies
-cn.NC_000007.14:_10000250:10004750_:1                       inner bounds only; outer side open
+cn.NC_000007.14:_10000250:10004750_:1                       inner bounds only; each range's outer side is open
 cx.NC_000007.14:9999750_10000250:10004750_10005250:loss     the same segment as a change
 ```
 
-The inner-bounds-only form satisfies the bound rule (section 2), because each range keeps one defined coordinate. This is where ranged endpoints usually belong (O-5).
+In the inner-bounds-only form both endpoints are still present; only each range's outer side is open. Leaving PS or PE empty instead would make the location open-ended (section 2, "Terms"). This is where ranged endpoints usually belong (O-5).
 
 ### 4.11 CopyNumberChange (VRS CopyNumberChange page)
 
@@ -401,7 +448,7 @@ Grouping several junctions into a derivative molecule would use the VRS `dm.` pr
 
 ### 4.17 Adjacency with imprecise breakpoints (*illustrative*, built on 4.16)
 
-A ranged coordinate keeps its direction symbol, which comes first. The symbol still says whether the partner leads into or away from the junction, and the range says where along the sequence the junction may fall.
+A ranged endpoint keeps its direction symbol, which comes first. The symbol still says whether the partner leads into or away from the junction, and the range says where along the sequence the junction may fall.
 
 ```
 aj.NC_000002.11:>43218860_43218866:NC_000008.10:>119833868_119833874:    microhomology: 6 shared bases (VRS homology: true)
@@ -434,14 +481,20 @@ Tim proposed a unit count (`ATAC×3 → ×5`). VRS rejected that approach, and S
 
 ## 6. Round-trip and conformance
 
-**SPDIR → VRS.** Resolve S to a refget accession. Build the object from the field table for the prefix. For `aj.`, map the direction symbols: `>` to `end`, `<` to `start`.
+**SPDIR → VRS.**
 
-**VRS → SPDIR.** Normalize the VRS object first (fully-justified for Alleles, ordered for Adjacencies). Then write one field per inherent property.
+1. **Resolve S** (and S2 for `aj.`) to a refget accession, because S is only a reference (section 1, item 7). Look it up through SeqRepo or a refget service's aliases, or generate it from the sequence (`SQ.` + sha512t24u). An S already written as `SQ.…` is used as is.
+2. Build the object from the field table for the prefix. For `aj.`, map the direction symbols: `>` to `end`, `<` to `start`. On a circular sequence, rewrite a negative PS to *n* + PS first, using the length from step 1 (section 2).
+3. Compute the `ga4gh:` identifier. This step depends on step 1.
+
+Steps 2 and 3 work offline; step 1 needs a sequence source unless S is already a refget accession.
+
+**VRS → SPDIR.** Normalize the VRS object first (fully-justified for Alleles, ordered for Adjacencies). Then write one field per inherent property. For S, either write the refget accession directly (`SQ.…`) or map it to a more readable identifier, such as a RefSeq accession, through an alias lookup. One sequence has many aliases, and which one is written does not change the VRS digest.
 
 | VRS class | Inherent properties (VRS 2.0) | SPDIR fields |
 |---|---|---|
 | Allele | `location`, `state` | S, PS, PE ← location; St, R ← state |
-| SequenceLocation | `sequenceReference`, `start`, `end` | S, PS, PE |
+| SequenceLocation | `sequenceReference`, `start`, `end` | S (a reference, resolved to `refgetAccession`), PS, PE |
 | LiteralSequenceExpression | `sequence` | St (letters) |
 | ReferenceLengthExpression | `length`, `repeatSubunitLength` (`sequence` not inherent) | St (length, or literal), R |
 | LengthExpression | `length` | St (number), R empty |
@@ -449,7 +502,7 @@ Tim proposed a unit count (`ATAC×3 → ×5`). VRS rejected that approach, and S
 | CopyNumberChange | `location`, `copyChange` | S, PS, PE, field 4 (token) |
 | Adjacency | `adjoinedSequences`, `linker` (`homology` not inherent) | S1, C1, S2, C2, linker |
 
-**What a conformant SPDIR expression guarantees:** a known prefix, the field count for that prefix (five for `va.` and `aj.`, four for `cn.` and `cx.`), PS and PE present for location-based prefixes, start ≤ end, a non-empty state for `va.`, and R present exactly when the state is an RLE.
+**What a conformant SPDIR expression guarantees:** a known prefix, the field count for that prefix (five for `va.` and `aj.`, four for `cn.` and `cx.`), start ≤ end when both endpoints are present (or start > end on a circular sequence, for a location spanning the origin), no negative coordinates in canonical form, a non-empty state for `va.`, and R present exactly when the state is an RLE. It does not guarantee that S resolves: that is checked when the expression is converted to VRS.
 
 ---
 
@@ -470,7 +523,7 @@ SPDI v1 (Holmes et al., *Bioinformatics* 36(6):1902, 2020) is `S:P:D:I`. S is an
 | Copy-number count | ❌ | ✅ `cn.` (4.10) |
 | Copy-number change relative to ploidy | ❌ | ✅ `cx.` (4.11) |
 | Novel junctions: translocations, inversion breakpoints, fusions | ❌ | ✅ `aj.`, including a linker (4.12–4.16) |
-| Round-trip to a GA4GH computed identifier (`ga4gh:VA.…`) | ⚠️ via the VRS `expressions` field only | ✅ for every inherent property |
+| Round-trip to a GA4GH computed identifier (`ga4gh:VA.…`) | ⚠️ via the VRS `expressions` field only | ✅ for every inherent property, once S is resolved to a refget accession |
 | Protein sequences | ✅ | ✅ `va.` on `NP_` |
 
 ### 7.2 What looks different to existing SPDI users
@@ -481,7 +534,7 @@ These are the changes Tim warned about: traditional SPDI alleles written with `v
 |---|---|---|---|
 | 1 | Prefix added | `NC_000001.11:…` | `va.NC_000001.11:…` |
 | 2 | Field 3 is an **end coordinate**, not deleted sequence or length | `…:40819438:CTCCTCCT:…` | `…:40819438:40819446:…` |
-| 3 | The deleted reference sequence is no longer written; it is derived from S/PS/PE | `…:A:G` | `…:12345:12346:G:` |
+| 3 | The deleted reference sequence is no longer written; it is derived from S/PS/PE, which needs the sequence S refers to | `…:A:G` | `…:12345:12346:G:` |
 | 4 | Field 4 may be a **length** rather than a literal, inside repeats and for all deletions | `…:CTCCTCCT:CTCCTCCTCCT` | `…:11:3` |
 | 5 | Deletions end in `0:<len>` | `…:ACGTTGCAAT:` | `…:<P>:<P+10>:0:10` |
 | 6 | Insertions have PS = PE | `…:P::ACGT` | `…:P:P:ACGT:` |
@@ -500,7 +553,7 @@ A bare `S:P:D:I` expression without a prefix remains SPDI v1. The prefix is what
 
 | Gap | Source | Disposition |
 |---|---|---|
-| Open-ended VRS `SequenceLocation` (only start or only end) | VRS allows it | Excluded by the bound rule (section 2). VRS → SPDIR is not total for these. |
+| A self-contained sequence reference | VRS `refgetAccession` | By design: S may be any identifier, for readability, so building a full VRS object needs a lookup or generation of the refget accession (section 1, item 7) |
 | `Adjacency.homology` / evidence flag | Tim's proposal | Out by design: not inherent, so not part of SPDIR (O-2) |
 | Terminus, DerivativeMolecule, CisPhasedBlock (haplotype) | VRS 2.0 (draft / trial use) | Prefixes `tm.`, `dm.`, `cpb.` come from the VRS identifier table (O-4); their SPDIR fields and list syntax are open (section 8.2) |
 | Literal repeat unit (e.g. `CAG`) | #48 discussion | Out by design: not a VRS property; derivable from the reference (section 5) |
@@ -523,7 +576,7 @@ Alex answered all nine questions of the 2026-12-04 draft in a comment on the wor
 | O-4 | Prefixes for `tm.`, `dm.`, `cpb.` and list syntax | Use the VRS computed-identifier table, which is the full list. A haplotype is `cpb.` (CisPhasedBlock). | §1, §4.16, §7.3 |
 | O-5 | Ranged start and end on `va.`: guidance or policy? | Implementation guidance, not policy. Ranges in Alleles are sometimes appropriate. | §3.1, §4.6, §4.8, §4.10, §7.1 |
 | O-6 | `copyChange` token form | Hyphenated labels, mirroring the VRS spec. | §3.3 |
-| O-7 | S: RefSeq accession, refget `SQ.`, or both | Any sequence identifier, such as a refget `SQ.` identifier or a RefSeq accession. No preference is stated. | §2, §4.10 |
+| O-7 | S: RefSeq accession, refget `SQ.`, or both | Any sequence identifier, such as a refget `SQ.` identifier or a RefSeq accession. No preference is stated. S is a reference that must be resolved for VRS. | §1 (item 7), §2, §4.10, §6 |
 | O-8 | Revisit "always five fields" | As many fields as each type needs. `cn.` and `cx.` now have four. | §1, §3.2, §3.3, §4.6, §4.9–4.11, §6 |
 | O-9 | Direction symbols on `aj.` coordinates beside open-sided ranges, and the risk of reading `<` and `>` as comparisons | Symbol first, then the coordinate or range: `>43218500`, `>_43218500`, `>43218500_`. | §3.4, §4.12–4.17 |
 
