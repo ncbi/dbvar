@@ -8,6 +8,10 @@
 
 ## What changed in this revision
 
+### Update 2026-12-11: circular sequences
+
+On a circular sequence a location can span the origin. SPDIR writes this as VRS does, with PS greater than PE (`16500:100`). A negative PS (`-69:100`) is accepted on input and rewritten to that form (section 2, "Circular sequences").
+
 ### Update 2026-12-11: the sequence field is a reference
 
 S names a sequence; it does not carry it. Any identifier is allowed, because a familiar accession such as `NC_000007.14` keeps expressions readable. The cost is that turning an SPDIR expression into a full VRS object needs a lookup, or generation of the refget identifier, to supply `sequenceReference.refgetAccession`. This is now a principle (section 1, item 7) and is reflected in sections 2, 3, 4.10, 6 and 7.
@@ -60,14 +64,14 @@ This draft also:
 7. **The sequence field is a reference.** S identifies a sequence; it does not carry the sequence or its digest. Allowing any identifier (O-7) is deliberate, because a familiar accession keeps an expression readable. The consequence is that SPDIR is not self-contained:
    - To build a full VRS object, S must be resolved to the `sequenceReference.refgetAccession` (`SQ.…`) that VRS uses in its digest. That means a **lookup** (SeqRepo, or a refget service's alias lookup) or **generating** the identifier from the sequence itself (`SQ.` + sha512t24u of the sequence). An S written as `SQ.…` needs neither.
    - Without that step, an SPDIR expression can be parsed and laid out as a VRS structure, but not given its `ga4gh:` computed identifier.
-   - Anything derived from the reference also needs the sequence: the deleted bases, the literal behind an RLE, and normalization itself.
+   - Anything derived from the reference also needs the sequence: the deleted bases, the literal behind an RLE, normalization itself, and checking or rewriting a location that spans the origin of a circular sequence (section 2).
 
 ## 2. Common lexical rules
 
 | Element | Syntax | VRS equivalent |
 |---|---|---|
 | Sequence (S) | Any sequence identifier, such as a versioned accession (`NC_000007.14`, `NM_…`, `NP_…`) or a refget accession (`SQ.…`) | `SequenceReference.refgetAccession`. S is only a reference: an identifier other than `SQ.…` must be resolved by lookup, or the `SQ.` identifier generated from the sequence (section 1, item 7) |
-| Exact coordinate | `n` (a non-negative integer, without thousands separators) | integer |
+| Exact coordinate | `n` (a non-negative integer, without thousands separators; a negative PS is accepted on input for circular sequences only, see below) | integer |
 | Ranged coordinate | `a_b` | `Range` `[a, b]` |
 | Range with one open side | `a_` or `_b` (the open side is left empty) | `Range` `[a, null]` / `[null, b]` |
 | Literal sequence | uppercase IUPAC residues (`ACGT…`, amino acids, `*`) | `LiteralSequenceExpression.sequence` |
@@ -76,7 +80,23 @@ This draft also:
 
 Ranges use an underscore, which has no other meaning in SPDIR. A hyphen would read like a minus sign. An open side is simply left out: `3_` means three or more, and `_10000250` means at most 10000250. Because each range now sits in its own field, the underscore no longer separates a start range from an end range as it did in the Nov 20 draft.
 
-**Bound rule (Larry).** For `va.`, `cn.` and `cx.`, **PS and PE are both required**. A range must have at least one integer bound. A fully open endpoint is not allowed. VRS itself allows an open-ended `SequenceLocation` (only `start` or only `end`); SPDIR deliberately does not (see section 7.3).
+**Bound rule (Larry).** For `va.`, `cn.` and `cx.`, **PS and PE are both required**. A range must have at least one integer bound. A fully open endpoint is not allowed. VRS itself allows an open-ended `SequenceLocation` (only `start` or only `end`); SPDIR deliberately does not (see section 7.3). On a linear sequence PS ≤ PE; the one exception is below.
+
+**Circular sequences.** VRS 2.0 allows `0 ≤ end ≤ start ≤ n` on a circular sequence of length *n*, where `end < start` means the location spans the origin. SPDIR follows it:
+
+- **Canonical form: PS greater than PE.** This is exactly the VRS form, so it stays one-to-one and needs no arithmetic. For example, a 169-base deletion on the human mitochondrial genome (`NC_012920.1`, 16,569 bp) running from 16500 across the origin to 100:
+
+  ```
+  va.NC_012920.1:16500:100:0:169
+  ```
+
+- **Input form: a negative PS.** A negative PS counts back from the origin, so `-69` means 69 bases before it, that is *n* − 69 = 16500. It is accepted on input and rewritten to the canonical form before an expression is stored, compared or converted to VRS. It is never produced on output. Only PS may be negative, including either bound of a PS range.
+
+  ```
+  va.NC_012920.1:-69:100:0:169      input only; rewritten to va.NC_012920.1:16500:100:0:169
+  ```
+
+- **Both forms need the sequence.** Whether S is circular, and its length *n* for the rewrite, come from the sequence S refers to (section 1, item 7). SPDIR has no field for VRS's optional `circular` flag. PS greater than PE, or a negative PS, on a linear sequence is an error.
 
 ## 3. Field model by prefix
 
@@ -445,7 +465,7 @@ Tim proposed a unit count (`ATAC×3 → ×5`). VRS rejected that approach, and S
 **SPDIR → VRS.**
 
 1. **Resolve S** (and S2 for `aj.`) to a refget accession, because S is only a reference (section 1, item 7). Look it up through SeqRepo or a refget service's aliases, or generate it from the sequence (`SQ.` + sha512t24u). An S already written as `SQ.…` is used as is.
-2. Build the object from the field table for the prefix. For `aj.`, map the direction symbols: `>` to `end`, `<` to `start`.
+2. Build the object from the field table for the prefix. For `aj.`, map the direction symbols: `>` to `end`, `<` to `start`. On a circular sequence, rewrite a negative PS to *n* + PS first, using the length from step 1 (section 2).
 3. Compute the `ga4gh:` identifier. This step depends on step 1.
 
 Steps 2 and 3 work offline; step 1 needs a sequence source unless S is already a refget accession.
@@ -463,7 +483,7 @@ Steps 2 and 3 work offline; step 1 needs a sequence source unless S is already a
 | CopyNumberChange | `location`, `copyChange` | S, PS, PE, field 4 (token) |
 | Adjacency | `adjoinedSequences`, `linker` (`homology` not inherent) | S1, C1, S2, C2, linker |
 
-**What a conformant SPDIR expression guarantees:** a known prefix, the field count for that prefix (five for `va.` and `aj.`, four for `cn.` and `cx.`), PS and PE present for location-based prefixes, start ≤ end, a non-empty state for `va.`, and R present exactly when the state is an RLE. It does not guarantee that S resolves: that is checked when the expression is converted to VRS.
+**What a conformant SPDIR expression guarantees:** a known prefix, the field count for that prefix (five for `va.` and `aj.`, four for `cn.` and `cx.`), PS and PE present for location-based prefixes, start ≤ end (or start > end on a circular sequence, for a location spanning the origin), no negative coordinates in canonical form, a non-empty state for `va.`, and R present exactly when the state is an RLE. It does not guarantee that S resolves: that is checked when the expression is converted to VRS.
 
 ---
 
